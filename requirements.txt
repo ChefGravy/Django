@@ -11,3 +11,4 @@ python-dotenv==1.2.4
 soupsieve==4.1.1
 sqlparse==0.6.1
 typing_extensions==4.16.0
+whitenoise==6.12.0
