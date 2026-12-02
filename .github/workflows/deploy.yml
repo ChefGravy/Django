@@ -1,43 +1,62 @@
+# Human-friendly name shown in the GitHub Actions tab.
 name: Deploy PRP Real Estate to VPS
 
+# When should this automation run?
 on:
+  # Automatically run whenever commits are pushed or merged into the master branch (ChefGravy/Django uses master).
   push:
     branches: [ master ]
+  # Also allow clicking "Run workflow" manually in GitHub.
   workflow_dispatch:
 
+# Give this workflow read-only access to your code.
 permissions:
   contents: read
 
+# Only allow one PRP Real Estate deploy at a time so pushes queue cleanly.
 concurrency:
   group: deploy-prprealestate
   cancel-in-progress: false
 
+# List of jobs to run on GitHub's cloud computers.
 jobs:
   check-and-deploy:
+    # Use a fresh, temporary Ubuntu Linux machine provided by GitHub.
     runs-on: ubuntu-latest
     steps:
+      # Step 1: Download the Django repository at the exact commit.
       - uses: actions/checkout@v4
 
+      # Step 2: Install Python 3.12 (matching the VPS) and cache pip downloads.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
 
+      # Step 3: Install Python packages from requirements.txt.
       - run: pip install -r requirements.txt
+      # Step 4: Ask Django to check settings, models, and URLs for errors before deploying.
       - run: python prprealestate/manage.py check
 
+      # Step 5: Connect to your VPS over SSH and tell it to deploy this exact commit.
       - name: Deploy commit to VPS
+        # Pass encrypted GitHub Secrets into environment variables for this step only.
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
+          # Create a private ~/.ssh folder.
           install -d -m 700 ~/.ssh
+          # Save your VPS's verified fingerprint so SSH only trusts your real server.
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+          # Save the private deploy SSH key with owner-only permissions.
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          # SSH into the VPS and run: "deploy prprealestate <commit-sha>".
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" "deploy prprealestate ${GITHUB_SHA}"
+          # Delete the temporary private key file immediately afterward.
           rm -f ~/.ssh/deploy_key
